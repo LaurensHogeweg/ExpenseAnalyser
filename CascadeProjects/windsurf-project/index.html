@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Personal Finance Tracker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        .chart-container {
+            position: relative;
+            height: 300px;
+            width: 100%;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <!-- Header -->
+    <header class="bg-blue-600 text-white shadow-lg">
+        <div class="container mx-auto px-4 py-6">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center space-x-3">
+                    <i class="fas fa-wallet text-2xl"></i>
+                    <h1 class="text-2xl font-bold">Personal Finance Tracker</h1>
+                </div>
+                <div class="flex items-center space-x-4">
+                    <button id="exportBtn" class="bg-green-500 hover:bg-green-600 px-4 py-2 rounded-lg transition-colors">
+                        <i class="fas fa-download mr-2"></i>Export
+                    </button>
+                    <button id="exportCsvBtn" class="bg-teal-500 hover:bg-teal-600 px-4 py-2 rounded-lg transition-colors">
+                        <i class="fas fa-file-csv mr-2"></i>Export CSV
+                    </button>
+                    <button id="importBtn" class="bg-purple-500 hover:bg-purple-600 px-4 py-2 rounded-lg transition-colors">
+                        <i class="fas fa-file-import mr-2"></i>Import JSON
+                    </button>
+                    <button id="importCsvBtn" class="bg-orange-500 hover:bg-orange-600 px-4 py-2 rounded-lg transition-colors">
+                        <i class="fas fa-file-csv mr-2"></i>Import CSV
+                    </button>
+                    <button id="clearBtn" class="bg-red-500 hover:bg-red-600 px-4 py-2 rounded-lg transition-colors">
+                        <i class="fas fa-trash-alt mr-2"></i>Clear All
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="container mx-auto px-4 py-8">
+        <!-- Summary Cards -->
+        <section class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
+            <div class="bg-white rounded-lg shadow-md p-6">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-gray-500 text-sm">Total Expenses</p>
+                        <p id="totalExpenses" class="text-2xl font-bold text-gray-800">€0.00</p>
+                    </div>
+                    <i class="fas fa-money-bill-wave text-3xl text-blue-500"></i>
+                </div>
+            </div>
+            <div class="bg-white rounded-lg shadow-md p-6">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-gray-500 text-sm">This Month</p>
+                        <p id="monthlyExpenses" class="text-2xl font-bold text-gray-800">€0.00</p>
+                    </div>
+                    <i class="fas fa-calendar-alt text-3xl text-green-500"></i>
+                </div>
+            </div>
+            <div class="bg-white rounded-lg shadow-md p-6">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-gray-500 text-sm">Today</p>
+                        <p id="dailyExpenses" class="text-2xl font-bold text-gray-800">€0.00</p>
+                    </div>
+                    <i class="fas fa-sun text-3xl text-yellow-500"></i>
+                </div>
+            </div>
+            <div class="bg-white rounded-lg shadow-md p-6">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-gray-500 text-sm">Transactions</p>
+                        <p id="transactionCount" class="text-2xl font-bold text-gray-800">0</p>
+                    </div>
+                    <i class="fas fa-receipt text-3xl text-purple-500"></i>
+                </div>
+            </div>
+        </section>
+
+        <!-- Add Expense Form and Charts Row -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-8">
+            <!-- Add Expense Form -->
+            <section class="lg:col-span-1">
+                <div class="bg-white rounded-lg shadow-md p-6">
+                    <h2 class="text-xl font-semibold mb-4 text-gray-800">
+                        <i class="fas fa-plus-circle mr-2 text-blue-500"></i>Add Expense
+                    </h2>
+                    <form id="expenseForm" class="space-y-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Description</label>
+                            <input type="text" id="description" required 
+                                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                                placeholder="e.g., Coffee at Starbucks">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Amount</label>
+                            <input type="number" id="amount" step="0.01" required 
+                                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                                placeholder="€0.00">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Category</label>
+                            <select id="category" required 
+                                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                <option value="">Select category</option>
+                                <option value="groceries">🛒 Groceries</option>
+                                <option value="dining">🍽️ Dining</option>
+                                <option value="transport">🚗 Transportation</option>
+                                <option value="shopping">🛍️ Shopping</option>
+                                <option value="entertainment">🎬 Entertainment</option>
+                                <option value="bills">📄 Bills & Utilities</option>
+                                <option value="healthcare">🏥 Healthcare</option>
+                                <option value="education">📚 Education</option>
+                                <option value="other">📦 Other</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Date</label>
+                            <input type="date" id="date" required 
+                                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Split across months</label>
+                            <select id="spreadMonths" 
+                                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                <option value="1">Do not split</option>
+                                <option value="3">3 months (quarterly)</option>
+                                <option value="6">6 months (biannual)</option>
+                                <option value="12">12 months (annual)</option>
+                            </select>
+                        </div>
+                        <button type="submit" 
+                            class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg transition-colors">
+                            <i class="fas fa-plus mr-2"></i>Add Expense
+                        </button>
+                    </form>
+                </div>
+            </section>
+
+            <!-- Charts -->
+            <section class="lg:col-span-2 space-y-6">
+                <!-- Category Chart -->
+                <div class="bg-white rounded-lg shadow-md p-6">
+                    <h2 class="text-xl font-semibold mb-4 text-gray-800">
+                        <i class="fas fa-chart-pie mr-2 text-blue-500"></i>Expenses by Category
+                    </h2>
+                    <div class="chart-container">
+                        <canvas id="categoryChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Monthly Trend Chart -->
+                <div class="bg-white rounded-lg shadow-md p-6">
+                    <h2 class="text-xl font-semibold mb-4 text-gray-800">
+                        <i class="fas fa-chart-line mr-2 text-green-500"></i>Monthly Trend
+                    </h2>
+                    <div class="chart-container">
+                        <canvas id="trendChart"></canvas>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <section class="bg-white rounded-lg shadow-md p-6 mb-8">
+            <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6">
+                <h2 class="text-xl font-semibold text-gray-800 mb-4 md:mb-0">
+                    <i class="fas fa-table mr-2 text-indigo-500"></i>Totals per Category (Month)
+                </h2>
+                <div class="flex flex-col md:flex-row md:items-center gap-3">
+                    <label class="inline-flex items-center gap-2 text-sm font-medium text-gray-700">
+                        <input type="checkbox" id="monthlyTotalsUseFilters" class="h-4 w-4">
+                        Use current filters
+                    </label>
+                    <div class="flex items-center gap-3">
+                        <label for="monthlyTotalsIncidentalMode" class="text-sm font-medium text-gray-700">Incidental</label>
+                        <select id="monthlyTotalsIncidentalMode"
+                            class="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                            <option value="all">Include incidental</option>
+                            <option value="exclude">Exclude incidental</option>
+                            <option value="only">Only incidental</option>
+                        </select>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <label for="monthPicker" class="text-sm font-medium text-gray-700">Month</label>
+                        <input type="month" id="monthPicker"
+                            class="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                    </div>
+                </div>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full">
+                    <thead>
+                        <tr class="border-b border-gray-200">
+                            <th class="text-left py-3 px-4 font-semibold text-gray-700">Category</th>
+                            <th class="text-right py-3 px-4 font-semibold text-gray-700">Total</th>
+                        </tr>
+                    </thead>
+                    <tbody id="monthlyCategoryTotals">
+                    </tbody>
+                    <tfoot>
+                        <tr class="border-t border-gray-200 bg-gray-50">
+                            <td class="py-3 px-4 font-semibold text-gray-800">Grand Total</td>
+                            <td id="monthlyCategoryGrandTotal" class="py-3 px-4 text-right font-semibold text-gray-800">€0.00</td>
+                        </tr>
+                    </tfoot>
+                </table>
+                <div id="noMonthlyTotals" class="text-center py-8 text-gray-500">
+                    <p>No expenses for the selected month.</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Filters and Expense List -->
+        <section class="bg-white rounded-lg shadow-md p-6">
+            <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6">
+                <h2 class="text-xl font-semibold text-gray-800 mb-4 md:mb-0">
+                    <i class="fas fa-list mr-2 text-blue-500"></i>Recent Expenses
+                </h2>
+                <div class="flex flex-col md:flex-row gap-4 w-full md:w-auto">
+                    <input type="text" id="searchInput" 
+                        class="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                        placeholder="Search expenses...">
+                    <select id="filterCategory" 
+                        class="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                        <option value="">All Categories</option>
+                        <option value="groceries">🛒 Groceries</option>
+                        <option value="dining">🍽️ Dining</option>
+                        <option value="transport">🚗 Transportation</option>
+                        <option value="shopping">🛍️ Shopping</option>
+                        <option value="entertainment">🎬 Entertainment</option>
+                        <option value="bills">📄 Bills & Utilities</option>
+                        <option value="healthcare">🏥 Healthcare</option>
+                        <option value="education">📚 Education</option>
+                        <option value="other">📦 Other</option>
+                    </select>
+                    <input type="date" id="filterDate" 
+                        class="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                </div>
+            </div>
+            
+            <div class="overflow-x-auto">
+                <table class="w-full">
+                    <thead>
+                        <tr class="border-b border-gray-200">
+                            <th id="sort-date" data-sort-key="date" class="text-left py-3 px-4 font-semibold text-gray-700 cursor-pointer select-none">
+                                <span>Date</span>
+                                <span class="sort-indicator ml-2 text-gray-400"></span>
+                            </th>
+                            <th id="sort-description" data-sort-key="description" class="text-left py-3 px-4 font-semibold text-gray-700 cursor-pointer select-none">
+                                <span>Description</span>
+                                <span class="sort-indicator ml-2 text-gray-400"></span>
+                            </th>
+                            <th id="sort-category" data-sort-key="category" class="text-left py-3 px-4 font-semibold text-gray-700 cursor-pointer select-none">
+                                <span>Category</span>
+                                <span class="sort-indicator ml-2 text-gray-400"></span>
+                            </th>
+                            <th id="sort-amount" data-sort-key="amount" class="text-right py-3 px-4 font-semibold text-gray-700 cursor-pointer select-none">
+                                <span>Amount</span>
+                                <span class="sort-indicator ml-2 text-gray-400"></span>
+                            </th>
+                            <th class="text-center py-3 px-4 font-semibold text-gray-700">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="expenseList">
+                        <!-- Expenses will be populated here -->
+                    </tbody>
+                </table>
+                <div id="noExpenses" class="text-center py-8 text-gray-500">
+                    <i class="fas fa-inbox text-4xl mb-4"></i>
+                    <p>No expenses recorded yet. Add your first expense above!</p>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Hidden file inputs for import -->
+    <input type="file" id="importFile" accept=".json" style="display: none;">
+    <input type="file" id="importCsvFile" accept=".csv" style="display: none;">
+
+    <script src="app.js"></script>
+</body>
+</html>
