@@ -6,6 +6,7 @@ class ExpenseTracker {
         this.sortState = { key: 'amount', direction: 'desc' };
         this.selectedMonth = null;
         this.monthlyTotalsSelectedCategory = null;
+        this.trendCategory = 'all';
         this.init();
     }
 
@@ -37,6 +38,15 @@ class ExpenseTracker {
                 this.monthlyTotalsSelectedCategory = null;
                 this.updateMonthlyCategoryTotals();
                 this.updateExpenseList();
+            });
+        }
+
+        // Trend category
+        const trendCategory = document.getElementById('trendCategory');
+        if (trendCategory) {
+            trendCategory.addEventListener('change', () => {
+                this.trendCategory = trendCategory.value || 'all';
+                this.updateTrendChart();
             });
         }
 
@@ -437,6 +447,11 @@ class ExpenseTracker {
                         title="Split across months">
                         <i class="fas fa-arrows-alt-h"></i>
                     </button>
+                    <button onclick="expenseTracker.editCategory('${expense.id}')"
+                        class="text-gray-400 hover:text-gray-600 transition-colors mr-3"
+                        title="Change category">
+                        <i class="fas fa-tag"></i>
+                    </button>
                     <button onclick="expenseTracker.deleteExpense('${expense.id}')" 
                         class="text-red-500 hover:text-red-700 transition-colors">
                         <i class="fas fa-trash"></i>
@@ -472,6 +487,47 @@ class ExpenseTracker {
         }
 
         this.expenses[idx].spreadMonths = value;
+        this.saveExpenses();
+        this.updateUI();
+    }
+
+    editCategory(id) {
+        const idx = this.expenses.findIndex(e => e.id === id);
+        if (idx === -1) return;
+
+        const current = this.normalizeCategory(this.expenses[idx].category);
+        const input = prompt(
+            'Change category to (e.g. groceries, dining, transport, shopping, entertainment, bills, healthcare, education, travel, other):',
+            String(current || 'other')
+        );
+        if (input === null) return;
+
+        const mapped = this.normalizeCategory(this.mapCategory(String(input).trim()));
+        const next = mapped || 'other';
+
+        const target = this.expenses[idx];
+        target.category = next;
+
+        const merchantKey = String(target.description || '').split(' - ')[0].toLowerCase().trim();
+        const comparable = merchantKey
+            ? this.expenses.filter((e) => {
+                if (!e || e.id === id) return false;
+                const ek = String(e.description || '').split(' - ')[0].toLowerCase().trim();
+                return ek && ek === merchantKey;
+            })
+            : [];
+
+        if (comparable.length > 0) {
+            const applyToAll = confirm(
+                `Apply this category change to ${comparable.length} comparable expenses too?\n\nMatch: ${merchantKey}`
+            );
+            if (applyToAll) {
+                comparable.forEach((e) => {
+                    e.category = next;
+                });
+            }
+        }
+
         this.saveExpenses();
         this.updateUI();
     }
@@ -650,6 +706,7 @@ class ExpenseTracker {
         if (!this.categoryChart) return;
         const categoryTotals = {};
         this.expenses.forEach(expense => {
+            if (expense.incidental) return;
             const cat = this.normalizeCategory(expense.category);
             categoryTotals[cat] = (categoryTotals[cat] || 0) + expense.amount;
         });
@@ -665,17 +722,26 @@ class ExpenseTracker {
     updateTrendChart() {
         if (!this.trendChart) return;
         const monthlyData = {};
-        const last6Months = [];
+        const last12Months = [];
         
-        for (let i = 5; i >= 0; i--) {
+        for (let i = 11; i >= 0; i--) {
             const date = new Date();
             date.setMonth(date.getMonth() - i);
             const monthKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-            last6Months.push(monthKey);
+            last12Months.push(monthKey);
             monthlyData[monthKey] = 0;
         }
 
+        const selectedCategory = this.normalizeCategory(this.trendCategory);
+
         this.expenses.forEach(expense => {
+            if (expense.incidental) return;
+
+            if (selectedCategory && selectedCategory !== 'all') {
+                const cat = this.normalizeCategory(expense.category);
+                if (cat !== selectedCategory) return;
+            }
+
             const spread = this.getSpreadMonths(expense);
             const startMonth = this.monthKeyFromDate(expense.date);
             if (!startMonth) return;
@@ -688,13 +754,13 @@ class ExpenseTracker {
             }
         });
 
-        const labels = last6Months.map(month => {
+        const labels = last12Months.map(month => {
             const [year, monthNum] = month.split('-');
             const date = new Date(year, monthNum - 1);
             return date.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
         });
 
-        const data = last6Months.map(month => monthlyData[month]);
+        const data = last12Months.map(month => monthlyData[month]);
 
         this.trendChart.data.labels = labels;
         this.trendChart.data.datasets[0].data = data;
@@ -831,6 +897,19 @@ class ExpenseTracker {
                 
                 if (expenses.length > 0) {
                     this.expenses = [...expenses.map((e) => this.normalizeExpense(e)), ...this.expenses];
+
+                    const latestImportedMonth = expenses
+                        .map((ex) => this.monthKeyFromDate(ex.date))
+                        .filter(Boolean)
+                        .sort()
+                        .slice(-1)[0];
+                    if (latestImportedMonth) {
+                        this.selectedMonth = latestImportedMonth;
+                        const monthPicker = document.getElementById('monthPicker');
+                        if (monthPicker) monthPicker.value = latestImportedMonth;
+                        this.monthlyTotalsSelectedCategory = null;
+                    }
+
                     this.saveExpenses();
                     this.updateUI();
                     this.showNotification(`Successfully imported ${expenses.length} expenses from CSV!`, 'success');
@@ -858,7 +937,10 @@ class ExpenseTracker {
         const headers = lines[0].split(delimiter).map(h => h.trim().toLowerCase());
         
         // Check if this is Dutch banking format
-        const isDutchFormat = headers.includes('datum') && headers.includes('bedrag') && headers.includes('omschrijving');
+        const hasDutchDate = headers.includes('datum') || headers.includes('verwerkingsdatum') || headers.includes('valutadatum');
+        const hasDutchAmount = headers.includes('bedrag') || headers.includes('bedrag bij / af') || headers.includes('bedrag bij/af');
+        const hasDutchDescription = headers.includes('omschrijving');
+        const isDutchFormat = hasDutchDate && hasDutchAmount && hasDutchDescription;
         
         if (isDutchFormat) {
             return this.parseDutchCSV(lines, delimiter, headers);
@@ -934,20 +1016,36 @@ class ExpenseTracker {
             }
 
             // Only process expenses (negative amounts)
-            const amount = parseFloat(row.bedrag || '0');
+            const amountRaw = row.bedrag || row['bedrag bij / af'] || row['bedrag bij/af'] || '0';
+            const amount = parseFloat(amountRaw);
             if (amount >= 0) {
                 continue; // Skip income/deposits
             }
 
-            // Use the extended description if available, otherwise use basic description
-            const description = (row['omschrijving uitgebried'] || row.omschrijving || '').substring(0, 100);
+            // Combine name + basic + extended description (where available)
+            const nameDesc = (row.naam || '').trim();
+            const basicDesc = (row.omschrijving || '').trim();
+            const extendedDesc = (row['omschrijving uitgebried'] || '').trim();
+
+            const parts = [nameDesc, basicDesc, extendedDesc]
+                .map((p) => String(p || '').trim())
+                .filter(Boolean);
+
+            const uniqueParts = [];
+            for (const p of parts) {
+                if (!uniqueParts.includes(p)) uniqueParts.push(p);
+            }
+
+            let description = uniqueParts.join(' - ');
+            description = description.substring(0, 160);
             
             if (!description) {
                 continue; // Skip rows without description
             }
 
             // Parse Dutch date format (DD-MM-YYYY)
-            const date = this.parseDutchDate(row.datum);
+            const dateRaw = row.datum || row.verwerkingsdatum || row.valutadatum;
+            const date = this.parseDutchDate(dateRaw);
             if (!date) {
                 continue; // Skip rows with invalid dates
             }
@@ -955,6 +1053,10 @@ class ExpenseTracker {
             // Map Dutch categories to our categories
             // Handle different possible header names for category
             const categoryValue = row.categorie || row.category || '';
+            const categoryValueNorm = String(categoryValue).toLowerCase().trim();
+            if (categoryValueNorm === 'eigen rekening' || categoryValueNorm === 'sparen') {
+                continue;
+            }
             const category = this.normalizeCategory(this.mapDutchCategory(categoryValue));
 
             expenses.push({
