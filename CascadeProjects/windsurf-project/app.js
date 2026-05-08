@@ -29,6 +29,10 @@ class ExpenseTracker {
         document.getElementById('searchInput').addEventListener('input', () => this.filterExpenses());
         document.getElementById('filterCategory').addEventListener('change', () => this.filterExpenses());
         document.getElementById('filterDate').addEventListener('change', () => this.filterExpenses());
+        const showExcluded = document.getElementById('showExcluded');
+        if (showExcluded) {
+            showExcluded.addEventListener('change', () => this.filterExpenses());
+        }
 
         // Monthly totals
         const monthPicker = document.getElementById('monthPicker');
@@ -145,8 +149,19 @@ class ExpenseTracker {
             ...expense,
             category,
             incidental: Boolean(expense?.incidental),
-            spreadMonths
+            spreadMonths,
+            excluded: Boolean(expense?.excluded)
         };
+    }
+
+    getExpenseMergeKey(expense) {
+        const date = String(expense?.date || '').trim();
+        const desc = String(expense?.description || '')
+            .toLowerCase()
+            .replace(/\s+/g, ' ')
+            .trim();
+        const amountCents = Math.round((Number(expense?.amount) || 0) * 100);
+        return `${date}|${amountCents}|${desc}`;
     }
 
     normalizeCategory(category) {
@@ -272,7 +287,8 @@ class ExpenseTracker {
         }
 
         const useFilters = Boolean(document.getElementById('monthlyTotalsUseFilters')?.checked);
-        const baseExpenses = useFilters ? this.getFilteredExpensesUnsorted() : [...this.expenses];
+        const baseExpensesRaw = useFilters ? this.getFilteredExpensesUnsorted() : [...this.expenses];
+        const baseExpenses = baseExpensesRaw.filter((e) => !Boolean(e.excluded));
 
         const incidentalMode = (document.getElementById('monthlyTotalsIncidentalMode')?.value || 'all');
         const filteredByIncidental = this.applyIncidentalMode(baseExpenses, incidentalMode);
@@ -351,6 +367,11 @@ class ExpenseTracker {
     getFilteredExpensesUnsorted() {
         let filtered = [...this.expenses];
 
+        const showExcluded = Boolean(document.getElementById('showExcluded')?.checked);
+        if (!showExcluded) {
+            filtered = filtered.filter((e) => !Boolean(e.excluded));
+        }
+
         const searchTerm = document.getElementById('searchInput').value.toLowerCase();
         const categoryFilter = document.getElementById('filterCategory').value;
         const dateFilter = document.getElementById('filterDate').value;
@@ -373,24 +394,25 @@ class ExpenseTracker {
     }
 
     updateSummaryCards() {
-        const total = this.expenses.reduce((sum, expense) => sum + expense.amount, 0);
+        const included = this.expenses.filter((e) => !Boolean(e.excluded));
+        const total = included.reduce((sum, expense) => sum + expense.amount, 0);
         const currentMonth = new Date().getMonth();
         const currentYear = new Date().getFullYear();
         const today = new Date().toISOString().split('T')[0];
 
         const currentMonthKey = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}`;
 
-        const monthlyExpenses = this.expenses
+        const monthlyExpenses = included
             .reduce((sum, expense) => sum + this.getAllocatedAmountForMonth(expense, currentMonthKey), 0);
 
-        const dailyExpenses = this.expenses
+        const dailyExpenses = included
             .filter(expense => expense.date === today)
             .reduce((sum, expense) => sum + expense.amount, 0);
 
         document.getElementById('totalExpenses').textContent = `€${total.toFixed(2)}`;
         document.getElementById('monthlyExpenses').textContent = `€${monthlyExpenses.toFixed(2)}`;
         document.getElementById('dailyExpenses').textContent = `€${dailyExpenses.toFixed(2)}`;
-        document.getElementById('transactionCount').textContent = this.expenses.length;
+        document.getElementById('transactionCount').textContent = included.length;
     }
 
     updateExpenseList() {
@@ -416,8 +438,13 @@ class ExpenseTracker {
                 ? `<div class="text-xs text-gray-500">€${perMonth.toFixed(2)}/mo</div>`
                 : '';
 
+            const rowClass = expense.excluded ? 'bg-gray-50 opacity-75' : 'hover:bg-gray-50';
+            const excludedBadge = expense.excluded
+                ? `<span class="ml-2 inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-gray-200 text-gray-800">Excluded</span>`
+                : '';
+
             return `
-            <tr class="border-b border-gray-100 hover:bg-gray-50">
+            <tr class="border-b border-gray-100 ${rowClass}">
                 <td class="py-3 px-4">
                     <div class="flex items-center">
                         <i class="fas fa-calendar-alt text-gray-400 mr-2"></i>
@@ -425,7 +452,7 @@ class ExpenseTracker {
                     </div>
                 </td>
                 <td class="py-3 px-4">
-                    <div class="font-medium text-gray-800">${expense.description}${splitBadge}</div>
+                    <div class="font-medium text-gray-800">${expense.description}${splitBadge}${excludedBadge}</div>
                 </td>
                 <td class="py-3 px-4">
                     <span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium ${this.getCategoryColor(expense.category)}">
@@ -437,6 +464,11 @@ class ExpenseTracker {
                     ${perMonthLine}
                 </td>
                 <td class="py-3 px-4 text-center">
+                    <button onclick="expenseTracker.toggleExcluded('${expense.id}')"
+                        class="${expense.excluded ? 'text-gray-700 hover:text-gray-900' : 'text-gray-400 hover:text-gray-600'} transition-colors mr-3"
+                        title="Exclude from totals">
+                        <i class="fas fa-eye-slash"></i>
+                    </button>
                     <button onclick="expenseTracker.toggleIncidental('${expense.id}')"
                         class="${expense.incidental ? 'text-amber-600 hover:text-amber-800' : 'text-gray-400 hover:text-gray-600'} transition-colors mr-3"
                         title="Mark as incidental">
@@ -467,6 +499,15 @@ class ExpenseTracker {
         if (idx === -1) return;
 
         this.expenses[idx].incidental = !Boolean(this.expenses[idx].incidental);
+        this.saveExpenses();
+        this.updateUI();
+    }
+
+    toggleExcluded(id) {
+        const idx = this.expenses.findIndex(e => e.id === id);
+        if (idx === -1) return;
+
+        this.expenses[idx].excluded = !Boolean(this.expenses[idx].excluded);
         this.saveExpenses();
         this.updateUI();
     }
@@ -534,6 +575,11 @@ class ExpenseTracker {
 
     getFilteredExpenses() {
         let filtered = [...this.expenses];
+
+        const showExcluded = Boolean(document.getElementById('showExcluded')?.checked);
+        if (!showExcluded) {
+            filtered = filtered.filter((e) => !Boolean(e.excluded));
+        }
         
         const searchTerm = document.getElementById('searchInput').value.toLowerCase();
         const categoryFilter = document.getElementById('filterCategory').value;
@@ -705,14 +751,24 @@ class ExpenseTracker {
     updateCategoryChart() {
         if (!this.categoryChart) return;
         const categoryTotals = {};
+        let incidentalTotal = 0;
         this.expenses.forEach(expense => {
-            if (expense.incidental) return;
+            if (expense.excluded) return;
+            if (expense.incidental) {
+                incidentalTotal += Number(expense.amount) || 0;
+                return;
+            }
             const cat = this.normalizeCategory(expense.category);
             categoryTotals[cat] = (categoryTotals[cat] || 0) + expense.amount;
         });
 
         const labels = Object.keys(categoryTotals).map(cat => this.getCategoryName(cat));
         const data = Object.values(categoryTotals);
+
+        if (incidentalTotal > 0) {
+            labels.push('Incidental');
+            data.push(incidentalTotal);
+        }
 
         this.categoryChart.data.labels = labels;
         this.categoryChart.data.datasets[0].data = data;
@@ -736,6 +792,7 @@ class ExpenseTracker {
 
         this.expenses.forEach(expense => {
             if (expense.incidental) return;
+            if (expense.excluded) return;
 
             if (selectedCategory && selectedCategory !== 'all') {
                 const cat = this.normalizeCategory(expense.category);
@@ -784,7 +841,7 @@ class ExpenseTracker {
     }
 
     exportCsv() {
-        const headers = ['date', 'description', 'category', 'amount', 'incidental', 'spreadMonths'];
+        const headers = ['date', 'description', 'category', 'amount', 'incidental', 'spreadMonths', 'exclude'];
         const lines = [headers.join(',')];
 
         const escapeCsv = (value) => {
@@ -802,7 +859,8 @@ class ExpenseTracker {
                 category: this.normalizeCategory(e.category),
                 amount: Number(e.amount ?? 0),
                 incidental: Boolean(e.incidental) ? 1 : 0,
-                spreadMonths: this.getSpreadMonths(e)
+                spreadMonths: this.getSpreadMonths(e),
+                exclude: Boolean(e.excluded) ? 1 : 0
             };
 
             lines.push(headers.map((h) => escapeCsv(row[h])).join(','));
@@ -896,7 +954,25 @@ class ExpenseTracker {
                 const expenses = this.parseCSV(csvText);
                 
                 if (expenses.length > 0) {
-                    this.expenses = [...expenses.map((e) => this.normalizeExpense(e)), ...this.expenses];
+                    const existingKeys = new Set(
+                        this.expenses.map((ex) => this.getExpenseMergeKey(ex))
+                    );
+
+                    const normalizedIncoming = expenses.map((e) => this.normalizeExpense(e));
+                    const uniqueIncoming = [];
+                    let skipped = 0;
+
+                    for (const ex of normalizedIncoming) {
+                        const key = this.getExpenseMergeKey(ex);
+                        if (existingKeys.has(key)) {
+                            skipped += 1;
+                            continue;
+                        }
+                        existingKeys.add(key);
+                        uniqueIncoming.push(ex);
+                    }
+
+                    this.expenses = [...uniqueIncoming, ...this.expenses];
 
                     const latestImportedMonth = expenses
                         .map((ex) => this.monthKeyFromDate(ex.date))
@@ -912,7 +988,9 @@ class ExpenseTracker {
 
                     this.saveExpenses();
                     this.updateUI();
-                    this.showNotification(`Successfully imported ${expenses.length} expenses from CSV!`, 'success');
+                    const importedCount = uniqueIncoming.length;
+                    const skippedText = skipped > 0 ? ` (${skipped} skipped as duplicates)` : '';
+                    this.showNotification(`Successfully imported ${importedCount} expenses from CSV!${skippedText}`, 'success');
                 } else {
                     this.showNotification('No valid expenses found in CSV file', 'error');
                 }
@@ -1241,12 +1319,25 @@ class ExpenseTracker {
             // Optional category - map or default to 'other'
             const category = this.mapCategory(row.category || row.type || row.class || 'other');
 
+            // Optional flags
+            const parseFlag = (v) => {
+                const s = String(v ?? '').trim().toLowerCase();
+                return s === '1' || s === 'true' || s === 'yes' || s === 'y';
+            };
+            const incidental = parseFlag(row.incidental);
+            const excluded = parseFlag(row.excluded ?? row.exclude);
+            const spreadMonthsRaw = parseInt(String(row.spreadMonths ?? row.spreadmonths ?? '').trim(), 10);
+            const spreadMonths = Number.isFinite(spreadMonthsRaw) && spreadMonthsRaw > 0 ? spreadMonthsRaw : 1;
+
             return {
                 id: Date.now().toString() + Math.random().toString(36).substr(2, 9),
                 description: description.substring(0, 100), // Limit length
                 amount: Math.round(amount * 100) / 100, // Round to 2 decimal places
                 category,
                 date,
+                incidental,
+                spreadMonths,
+                excluded,
                 timestamp: new Date().toISOString()
             };
         } catch (error) {
